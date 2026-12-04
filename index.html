@@ -249,6 +249,8 @@ body::before {
 .loc-qty span { font-size: 11px; color: var(--fg-sub); }
 .loc-un  { font-size: 11px; color: var(--fg-sub); text-align: right; margin-top: 2px; }
 .loc-val { font-size: 11px; color: var(--fg-sub); white-space: nowrap; }
+.fefo-badge { display:inline-block; font-size:10px; font-weight:600; padding:1px 5px; border-radius:4px; border:1px solid; margin-top:2px; }
+.fefo-rec-bar { font-size:11px; padding:6px 10px; border-radius:6px; margin-bottom:6px; border:1px solid; }
 
 /* ── Product found banner ────────────────────────────── */
 .prod-banner {
@@ -1389,6 +1391,34 @@ const bxState  = { sku: null, desc: null, addr: null, vol: null };
 // ════════════════════════════════════════════════════
 const esc = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+const FEFO_COLORS = {
+  '27': { bg:'rgba(239,68,68,.15)',  border:'rgba(239,68,68,.5)',  text:'#ef4444' },
+  '28': { bg:'rgba(249,115,22,.15)', border:'rgba(249,115,22,.5)', text:'#f97316' },
+  '29': { bg:'rgba(234,179,8,.15)',  border:'rgba(234,179,8,.5)',  text:'#b45309' },
+  '30': { bg:'rgba(34,197,94,.15)',  border:'rgba(34,197,94,.5)',  text:'#16a34a' },
+  '31': { bg:'rgba(236,72,153,.15)', border:'rgba(236,72,153,.5)', text:'#db2777' },
+  '32': { bg:'rgba(59,130,246,.15)', border:'rgba(59,130,246,.5)', text:'#2563eb' },
+};
+function fefoKey(val) {
+  if (!val) return null;
+  const m = String(val).match(/^(\d{1,2})\/(\d{2})$/);
+  return m ? m[2] : null;
+}
+function fefoTimestamp(val) {
+  if (!val) return Infinity;
+  const m = String(val).match(/^(\d{1,2})\/(\d{2})$/);
+  if (!m) return Infinity;
+  return parseInt(m[2]) * 100 + parseInt(m[1]);
+}
+function fefoBadge(val) {
+  const key = fefoKey(val);
+  const c = key ? FEFO_COLORS[key] : null;
+  if (!c) return val ? `<span class="fefo-badge" style="background:rgba(107,114,128,.12);border-color:rgba(107,114,128,.3);color:#6b7280">${esc(val)}</span>` : '';
+  return `<span class="fefo-badge" style="background:${c.bg};border-color:${c.border};color:${c.text}">${esc(val)}</span>`;
+}
+function fefoSort(arr) {
+  return [...arr].sort((a, b) => fefoTimestamp(a.val) - fefoTimestamp(b.val));
+}
 function nowStr() {
   const d = new Date();
   return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
