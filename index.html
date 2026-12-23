@@ -1137,6 +1137,20 @@ tr.rd-hide{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 
+<style id="alt-style">
+.val-rep{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--fg-m)}
+.val-rep label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.val-aviso{margin-top:8px;padding:8px 12px;border-radius:8px;border:1px solid #F59E0B;color:#F59E0B;font-size:13px;font-weight:600}
+.ent-log-val{display:block;color:#F59E0B;font-size:11px;font-weight:600}
+.vol-edit{margin-top:10px}
+.vol-form{display:grid;gap:10px;font-size:12.5px;color:var(--fg-m)}
+.vol-form label{display:grid;gap:6px;font-weight:600}
+.vol-form input{height:44px;font-size:18px;padding:0 12px;width:100%}
+.vol-desc{color:var(--fg);font-size:13px}
+.vol-acoes{display:flex;gap:8px}
+.vol-erro{color:#EF4444;font-weight:600}
+</style>
+
 <!-- ═══════════════ HEADER ═══════════════ -->
 <header class="app-header">
   <div class="header-top">
@@ -1307,7 +1321,7 @@ tr.rd-hide{display:none}
       </div>
 
       <div style="margin-top:12px; margin-bottom:4px;">
-        <div class="scan-label"><span class="scan-dot" style="background:var(--fg-sub)"></span>Validade (opcional — vale para todas as bipagens)</div>
+        <div class="scan-label"><span class="scan-dot" style="background:var(--fg-sub)"></span>Validade (opcional)</div>
       </div>
       <div class="scan-wrap">
         <i class="scan-icon">📅</i>
@@ -1315,6 +1329,11 @@ tr.rd-hide{display:none}
           placeholder="MM/AA"
           autocomplete="off" autocorrect="off" spellcheck="false">
       </div>
+      <div class="val-rep">
+        <label><input type="checkbox" id="e-val-rep" checked> Repetir nos próximos SKUs</label>
+        <button type="button" class="btn btn-ghost btn-sm" id="e-val-clear">Limpar validade</button>
+      </div>
+      <div class="val-aviso" id="e-val-aviso" hidden></div>
 
       <div style="margin-top:16px; margin-bottom:6px;">
         <div class="scan-label"><span class="scan-dot" style="background:var(--fg-sub)"></span>Tipo e quantidade por bipagem</div>
@@ -2042,7 +2061,11 @@ function handleConsultar(raw) {
 }
 
 document.getElementById('in-csku').addEventListener('keydown', function(e) {
-  if (e.key === 'Enter') { handleConsultar(this.value); }
+  if (e.key !== 'Enter' || !this.value.trim()) return;
+  const lido = this.value;
+  this.value = '';          // libera o campo para o próximo bipe
+  this.focus();
+  handleConsultar(lido);
 });
 
 // ════════════════════════════════════════════════════
@@ -2059,7 +2082,7 @@ function renderEntLog() {
       const unStr = qcx && e.count > 0 ? `<span class="ent-log-un">${e.count * qcx + (e.un || 0)} un</span>` : '';
       const looseStr = e.un ? `<span class="ent-log-un">+ ${e.un} un</span>` : '';
       return `<div class="ent-log-row">
-        <span class="ent-log-sku">${esc(e.sku)}</span>
+        <span class="ent-log-sku">${esc(e.sku)}${e.val ? `<small class="ent-log-val">val ${esc(e.val)}</small>` : ''}</span>
         <span class="ent-log-desc">${esc(e.desc)}</span>
         <span class="ent-log-count">
           <button class="elc-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" data-delta="-1">−</button>
@@ -2118,6 +2141,7 @@ function entReset() {
   document.getElementById('e-val').value    = '';
   document.getElementById('e-qtd').value    = 1;
   setMode('e-mode', 'cx');
+  avisoValidade();
   hideBand('band-eaddr'); hideBand('band-esku');
   document.getElementById('wrap-eaddr').className = 'scan-wrap';
   renderEntLog();
@@ -2178,12 +2202,14 @@ function entConfirmSku(raw) {
   let ex = entLog.find(x => x.sku === sku && x.addr === addr);
   if (!ex) { ex = { sku, desc, addr, count:0, un:0, hids:[] }; entLog.push(ex); }
   ex.count += cx; ex.un += un;
+  if (val) ex.val = val;
   ex.hids.push({ id:h.id, un });
   renderEntLog();
 
   beep('ok');
   document.getElementById('in-esku').value = '';
-  document.getElementById('e-val').value = '';
+  if (!document.getElementById('e-val-rep').checked) document.getElementById('e-val').value = '';
+  avisoValidade();
   document.getElementById('wrap-esku').className = 'scan-wrap';
   hideBand('band-esku');
   renderPainel();
@@ -2227,7 +2253,30 @@ document.getElementById('e-val').addEventListener('input', function() {
   if (v.length > 2) v = v.slice(0, 2) + '/' + v.slice(2);
   this.value = v;
 });
-document.getElementById('btn-change-eaddr').addEventListener('click', entReset);
+function avisoValidade() {
+  const v = document.getElementById('e-val').value.trim();
+  const a = document.getElementById('e-val-aviso');
+  const on = !!v && document.getElementById('e-val-rep').checked;
+  a.hidden = !on;
+  a.textContent = on ? `Validade ${v} será usada no próximo SKU bipado` : '';
+}
+document.getElementById('e-val').addEventListener('input', avisoValidade);
+document.getElementById('e-val').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('in-esku').focus();
+});
+document.getElementById('e-val-rep').addEventListener('change', avisoValidade);
+document.getElementById('e-val-clear').addEventListener('click', () => {
+  document.getElementById('e-val').value = '';
+  avisoValidade();
+  document.getElementById('in-esku').focus();
+});
+// trocar de endereço mantém a validade, se "Repetir" estiver marcado
+document.getElementById('btn-change-eaddr').addEventListener('click', () => {
+  const val = document.getElementById('e-val').value;
+  entReset();
+  if (document.getElementById('e-val-rep').checked) document.getElementById('e-val').value = val;
+  avisoValidade();
+});
 
 // ════════════════════════════════════════════════════
 // BAIXA
@@ -2455,13 +2504,14 @@ function openMapPopup(addr) {
   document.getElementById('mpop-addr').textContent = addr;
   document.getElementById('mpop-body').innerHTML = vs.length
     ? `<div style="display:flex;flex-direction:column;gap:8px;">` +
-      vs.map(v => `<div style="background:var(--bg-r);border:1px solid var(--border);border-radius:8px;padding:12px;">
+      vs.map(v => `<div class="vol-card" style="background:var(--bg-r);border:1px solid var(--border);border-radius:8px;padding:12px;">
         <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--fg-m);letter-spacing:1px;">SKU ${esc(v.sku)}</div>
         <div style="font-size:14px;font-weight:500;margin:3px 0 6px;">${esc(v.desc)}</div>
         <div style="display:flex;gap:12px;font-size:12px;color:var(--fg-m);">
           <span><strong style="color:var(--accent);font-size:16px;font-family:'Barlow Condensed',sans-serif;">${esc(v.qtd)}</strong> caixas${v.un ? ` + <strong style="color:var(--accent);font-size:16px;font-family:'Barlow Condensed',sans-serif;">${esc(v.un)}</strong> un` : ''}</span>
           ${v.val ? `<span>Val: ${esc(v.val)}</span>` : ''}
         </div>
+        <button type="button" class="btn btn-ghost btn-sm vol-edit" data-id="${esc(v.id)}">✎ Editar SKU / validade</button>
       </div>`).join('') + `</div>`
     : '<div class="empty"><div class="empty-icon">📦</div><div class="empty-text">Endereço livre</div></div>';
   document.getElementById('mpop').classList.add('open');
@@ -2472,6 +2522,91 @@ document.getElementById('mpop').addEventListener('click', e => {
   if (e.target === document.getElementById('mpop'))
     document.getElementById('mpop').classList.remove('open');
 });
+
+// ── Editar SKU e validade de um volume que já está no pulmão ──
+(function () {
+  const corpo = document.getElementById('mpop-body');
+  const enderecoAberto = () => document.getElementById('mpop-addr').textContent;
+
+  corpo.addEventListener('click', e => {
+    if (e.target.closest('.vol-cancel')) return openMapPopup(enderecoAberto());
+    const abrir = e.target.closest('.vol-edit');
+    if (!abrir) return;
+    const v = vols.find(x => x.id === abrir.dataset.id);
+    if (!v) return toast('Este volume não está mais no estoque');
+    const card = abrir.closest('.vol-card');
+    card.innerHTML = `<form class="vol-form" data-id="${esc(v.id)}" autocomplete="off">
+      <label>SKU<input name="sku" value="${esc(v.sku)}" spellcheck="false"></label>
+      <div class="vol-desc">${esc(v.desc)}</div>
+      <label>Validade (MM/AA)<input name="val" value="${esc(v.val || '')}" placeholder="sem validade" inputmode="numeric"></label>
+      <div class="vol-erro" hidden></div>
+      <div class="vol-acoes">
+        <button type="submit" class="btn btn-primary btn-sm">Salvar</button>
+        <button type="button" class="btn btn-ghost btn-sm vol-cancel">Cancelar</button>
+      </div>
+    </form>`;
+    card.querySelector('[name=sku]').select();
+  });
+
+  corpo.addEventListener('input', e => {
+    const f = e.target.closest('.vol-form');
+    if (!f) return;
+    if (e.target.name === 'val') {
+      let t = e.target.value.replace(/\D/g, '').slice(0, 4);
+      if (t.length > 2) t = t.slice(0, 2) + '/' + t.slice(2);
+      e.target.value = t;
+    } else {
+      const s = resolveCatalogSku(e.target.value);
+      f.querySelector('.vol-desc').textContent = s ? getDescFromCatalog(s) : '—';
+    }
+  });
+
+  // o leitor manda Enter depois do código: passa para a validade em vez de salvar direto
+  corpo.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.target.name !== 'sku') return;
+    e.preventDefault();
+    e.target.closest('.vol-form').elements.val.select();
+  });
+
+  corpo.addEventListener('submit', e => {
+    const f = e.target.closest('.vol-form');
+    if (!f) return;
+    e.preventDefault();
+    const erro = m => { const b = f.querySelector('.vol-erro'); b.textContent = m; b.hidden = false; beep('error'); };
+    const v = vols.find(x => x.id === f.dataset.id);
+    if (!v) return erro('Este volume não está mais no estoque.');
+    const digitado = f.elements.sku.value.trim();
+    const sku = digitado.toUpperCase() === v.sku ? v.sku : resolveCatalogSku(digitado);
+    if (!sku) return erro(`"${digitado.slice(0, 40)}" não é um SKU do catálogo.`);
+    const val = f.elements.val.value.trim();
+    if (val && val !== v.val && !/^(0[1-9]|1[0-2])\/\d{2}$/.test(val)) return erro('Validade deve ser MM/AA, por exemplo 04/29.');
+    const addr = v.end;
+    if (sku === v.sku && val === (v.val || '')) return openMapPopup(addr);
+
+    if (sku !== v.sku) {
+      const igual = vols.find(x => x.id !== v.id && x.sku === sku && x.end === addr && (x.stock || 1) === (v.stock || 1));
+      if (igual) {
+        const fica = val || igual.val || '';
+        if (!confirm(`O SKU ${sku} já está em ${addr}. Somar as quantidades num só registro${fica ? ` com validade ${fica}` : ''}?`)) return;
+        addToVol(igual, v.qtd || 0, v.un || 0);
+        igual.val = fica;
+        vols = vols.filter(x => x.id !== v.id);
+      } else {
+        v.desc = getDescFromCatalog(sku) || getSkuDesc(sku) || sku;
+        v.sku = sku;
+        v.val = val;
+        addToVol(v, 0, 0);
+      }
+    } else v.val = val;
+
+    save(K_VOLS, vols);
+    renderPainel();
+    renderMapa(document.getElementById('in-mapa-search').value);
+    openMapPopup(addr);
+    beep('ok');
+    toast('Volume atualizado');
+  });
+})();
 
 // Mapa expand toggle
 let mapaExpanded = false;
