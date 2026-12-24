@@ -1137,6 +1137,7 @@ tr.rd-hide{display:none}
 </style>
 
 <style id="alt-style">
+.bx-vals{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.bx-vals[hidden]{display:none}.bx-vals-t{flex-basis:100%;font-size:13px;font-weight:600;color:#F59E0B}
 .val-rep{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--fg-m)}
 .val-rep label{display:flex;align-items:center;gap:8px;cursor:pointer}
 .val-aviso{margin-top:8px;padding:8px 12px;border-radius:8px;border:1px solid #F59E0B;color:#F59E0B;font-size:13px;font-weight:600}
@@ -1414,6 +1415,7 @@ tr.rd-hide{display:none}
 
       <!-- qty + confirm -->
       <div id="bx-step3" hidden>
+        <div class="bx-vals" id="bx-vals" hidden></div>
         <div class="confirmed show" id="conf-baddr-row">
           <span class="confirmed-ck">✓</span>
           <span class="confirmed-code" id="conf-baddr-code"></span>
@@ -1450,6 +1452,10 @@ tr.rd-hide{display:none}
           <div class="confirm-row">
             <span class="confirm-k">Qtd disponível</span>
             <span class="confirm-v td-mono" id="cc-b-disp"></span>
+          </div>
+          <div class="confirm-row">
+            <span class="confirm-k">Validade</span>
+            <span class="confirm-v td-mono" id="cc-b-val"></span>
           </div>
         </div>
 
@@ -1893,6 +1899,9 @@ function setMode(id, mode) {
 function stockMatch(v) { return v.stock === activeStock || (v.stock == null && activeStock === 1); }
 function getVolsByAddr(addr) { return vols.filter(v => v.end === addr && stockMatch(v)); }
 function getVolsBySku(sku)   { return vols.filter(v => v.sku === sku && stockMatch(v)); }
+// um registro por SKU + endereço + validade, no estoque aberto
+function achaVol(sku, addr, val) { return vols.find(x => x.sku === sku && x.end === addr && x.stock === activeStock && (x.val || '') === (val || '')); }
+function achaEnt(sku, addr, val) { return entLog.find(x => x.sku === sku && x.addr === addr && x.val === (val || '')); }
 function getSkuDesc(sku)     { const v = vols.find(x => x.sku === sku && stockMatch(x)); return v ? v.desc : ''; }
 function getDescFromCatalog(sku) { return catalog[sku] || ''; }
 function getQtdCx(sku)          { return qtdCx[sku] || 0; }
@@ -2084,35 +2093,35 @@ function renderEntLog() {
         <span class="ent-log-sku">${esc(e.sku)}${e.val ? `<small class="ent-log-val">val ${esc(e.val)}</small>` : ''}</span>
         <span class="ent-log-desc">${esc(e.desc)}</span>
         <span class="ent-log-count">
-          <button class="elc-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" data-delta="-1">−</button>
+          <button class="elc-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" data-val="${esc(e.val)}" data-delta="-1">−</button>
           <span class="elc-num">${e.count}</span>
-          <button class="elc-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" data-delta="1">+</button>
+          <button class="elc-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" data-val="${esc(e.val)}" data-delta="1">+</button>
           cx ${looseStr} ${unStr}
         </span>
-        <button class="elc-del-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" title="Remover toda esta entrada">🗑</button>
+        <button class="elc-del-btn" data-sku="${esc(e.sku)}" data-addr="${esc(e.addr)}" data-val="${esc(e.val)}" title="Remover toda esta entrada">🗑</button>
       </div>`;
     }).join('');
 }
 
-function adjEntCount(sku, addr, delta) {
-  const ex = entLog.find(x => x.sku === sku && x.addr === addr);
+function adjEntCount(sku, addr, val, delta) {
+  const ex = achaEnt(sku, addr, val);
   if (!ex) return;
   const newCount = ex.count + delta;
   if (newCount < 0) return;
 
-  let v = vols.find(x => x.sku === sku && x.end === addr && x.stock === activeStock);
+  let v = achaVol(sku, addr, ex.val);
   if (delta > 0) {
     if (v) { addToVol(v, 1, 0); }
-    else { vols.push({ id:uid(), sku, desc:ex.desc, qtd:1, un:0, end:addr, val:'', stock:activeStock }); }
+    else { vols.push({ id:uid(), sku, desc:ex.desc, qtd:1, un:0, end:addr, val:ex.val, stock:activeStock }); }
     ex.count++;
-    const h = { id:uid(), tipo:'entrada', end:addr, sku, desc:ex.desc, qtd:1, val:'', op:'', data:nowStr(), stock:activeStock };
+    const h = { id:uid(), tipo:'entrada', end:addr, sku, desc:ex.desc, qtd:1, val:ex.val, op:'', data:nowStr(), stock:activeStock };
     hist.push(h);
     ex.hids.push({ id:h.id, un:0 });
     save(K_HIST, hist);
   } else {
     if (v) {
       subFromVol(v, 1, 0);
-      if (volEmpty(v)) vols = vols.filter(x => !(x.sku === sku && x.end === addr && x.stock === activeStock));
+      if (volEmpty(v)) vols = vols.filter(x => x !== v);
     }
     const k = ex.hids.map(h => h.un).lastIndexOf(0);
     if (k >= 0) {
@@ -2122,7 +2131,7 @@ function adjEntCount(sku, addr, delta) {
     }
     ex.count--;
     if (ex.count === 0 && !ex.un) {
-      entLog = entLog.filter(x => !(x.sku === sku && x.addr === addr));
+      entLog = entLog.filter(x => x !== ex);
     }
   }
   save(K_VOLS, vols);
@@ -2184,8 +2193,8 @@ function entConfirmSku(raw) {
   const cx   = mode === 'cx' ? n : 0;
   const un   = mode === 'un' ? n : 0;
 
-  let v = vols.find(x => x.sku === sku && x.end === addr && x.stock === activeStock);
-  if (v) { addToVol(v, cx, un); if (val) v.val = val; }
+  let v = achaVol(sku, addr, val);
+  if (v) { addToVol(v, cx, un); }
   else {
     v = { id:uid(), sku, desc, qtd:0, un:0, end:addr, val, stock:activeStock };
     addToVol(v, cx, un);
@@ -2198,10 +2207,9 @@ function entConfirmSku(raw) {
   hist.push(h);
   save(K_HIST, hist);
 
-  let ex = entLog.find(x => x.sku === sku && x.addr === addr);
-  if (!ex) { ex = { sku, desc, addr, count:0, un:0, hids:[] }; entLog.push(ex); }
+  let ex = achaEnt(sku, addr, val);
+  if (!ex) { ex = { sku, desc, addr, val, count:0, un:0, hids:[] }; entLog.push(ex); }
   ex.count += cx; ex.un += un;
-  if (val) ex.val = val;
   ex.hids.push({ id:h.id, un });
   renderEntLog();
 
@@ -2215,17 +2223,17 @@ function entConfirmSku(raw) {
   setTimeout(() => document.getElementById('in-esku').focus(), 50);
 }
 
-function delEntEntry(sku, addr) {
-  const ex = entLog.find(x => x.sku === sku && x.addr === addr);
+function delEntEntry(sku, addr, val) {
+  const ex = achaEnt(sku, addr, val);
   if (!ex) return;
-  let v = vols.find(x => x.sku === sku && x.end === addr);
+  let v = achaVol(sku, addr, ex.val);
   if (v) {
     if (!subFromVol(v, ex.count, ex.un || 0)) { v.qtd = 0; v.un = 0; }
-    if (volEmpty(v)) vols = vols.filter(x => !(x.sku === sku && x.end === addr));
+    if (volEmpty(v)) vols = vols.filter(x => x !== v);
   }
   const gone = new Set(ex.hids.map(h => h.id));
   hist = hist.filter(h => !gone.has(h.id));
-  entLog = entLog.filter(x => !(x.sku === sku && x.addr === addr));
+  entLog = entLog.filter(x => x !== ex);
   save(K_VOLS, vols);
   save(K_HIST, hist);
   renderEntLog();
@@ -2235,10 +2243,10 @@ function delEntEntry(sku, addr) {
 
 document.getElementById('ent-log').addEventListener('click', function(e) {
   const del = e.target.closest('.elc-del-btn');
-  if (del) { delEntEntry(del.dataset.sku, del.dataset.addr); return; }
+  if (del) { delEntEntry(del.dataset.sku, del.dataset.addr, del.dataset.val); return; }
   const btn = e.target.closest('.elc-btn');
   if (!btn) return;
-  adjEntCount(btn.dataset.sku, btn.dataset.addr, parseInt(btn.dataset.delta));
+  adjEntCount(btn.dataset.sku, btn.dataset.addr, btn.dataset.val, parseInt(btn.dataset.delta));
 });
 
 document.getElementById('in-eaddr').addEventListener('keydown', function(e) {
@@ -2260,6 +2268,7 @@ function avisoValidade() {
   a.textContent = on ? `Validade ${v} será usada no próximo SKU bipado` : '';
 }
 document.getElementById('e-val').addEventListener('input', avisoValidade);
+document.getElementById('e-val').addEventListener('focus', function() { setTimeout(() => this.select(), 0); });
 document.getElementById('e-val').addEventListener('keydown', e => {
   if (e.key === 'Enter') document.getElementById('in-esku').focus();
 });
@@ -2321,7 +2330,7 @@ function bxConfirmSku(raw) {
   document.getElementById('bx-locs').innerHTML = fefoRecBx + sortedBx.map(v => {
     const qcx = getQtdCx(v.sku);
     const unStr = qcx ? `<div class="loc-un">${v.qtd * qcx + (v.un || 0)} un</div>` : '';
-    return `<div class="loc-row" data-addr="${esc(v.end)}">
+    return `<div class="loc-row" data-addr="${esc(v.end)}" data-id="${esc(v.id)}">
       <span class="loc-addr">${esc(v.end)}</span>
       <div class="loc-info">
         <div class="loc-desc">${esc(v.desc)}</div>
@@ -2343,12 +2352,12 @@ function bxConfirmSku(raw) {
   document.getElementById('bx-locs').querySelectorAll('.loc-row').forEach(row => {
     row.addEventListener('click', () => {
       document.getElementById('in-baddr').value = row.dataset.addr;
-      bxConfirmAddr(row.dataset.addr);
+      bxConfirmAddr(row.dataset.addr, row.dataset.id);
     });
   });
 }
 
-function bxConfirmAddr(raw) {
+function bxConfirmAddr(raw, id) {
   const addr = normAddr(raw);
   if (!addr) { beep('error'); return; }
   if (!isValidAddr(addr)) {
@@ -2357,7 +2366,8 @@ function bxConfirmAddr(raw) {
     beep('error');
     return;
   }
-  const v = vols.find(x => x.sku === bxState.sku && x.end === addr && stockMatch(x));
+  const opcoes = fefoSort(vols.filter(x => x.sku === bxState.sku && x.end === addr && stockMatch(x)));
+  const v = opcoes.find(x => x.id === id) || opcoes[0];  // sem escolha, a que vence primeiro
   if (!v) {
     showBand('band-baddr', 'err', `Produto não encontrado em "${addr}".`);
     beep('error'); return;
@@ -2370,6 +2380,12 @@ function bxConfirmAddr(raw) {
   document.getElementById('cc-b-sku').textContent  = bxState.sku;
   document.getElementById('cc-b-desc').textContent = bxState.desc;
   document.getElementById('cc-b-addr').textContent = addr;
+  document.getElementById('cc-b-val').textContent = v.val || 'sem validade';
+  const escolha = document.getElementById('bx-vals');
+  escolha.hidden = opcoes.length < 2;
+  escolha.innerHTML = opcoes.length < 2 ? '' :
+    `<div class="bx-vals-t">Este endereço tem ${opcoes.length} validades. Qual vai retirar?</div>` +
+    opcoes.map(o => `<button type="button" class="btn btn-sm ${o.id === v.id ? 'btn-primary' : 'btn-ghost'}" data-id="${esc(o.id)}">${esc(o.val || 'sem validade')} · ${esc(fmtQty(o.qtd, o.un))}</button>`).join('');
   setMode('b-mode', v.qtd > 0 ? 'cx' : 'un');
   bxApplyMode();
   document.getElementById('bx-step3').removeAttribute('hidden');
@@ -2393,6 +2409,10 @@ function bxApplyMode() {
   inp.value = Math.min(Math.max(1, parseInt(inp.value) || 1), Math.max(1, max));
   document.getElementById('cc-b-disp').textContent = mode === 'cx' ? fmtQty(v.qtd, v.un) : `${max} un`;
 }
+document.getElementById('bx-vals').addEventListener('click', e => {
+  const b = e.target.closest('button[data-id]');
+  if (b) bxConfirmAddr(bxState.addr, b.dataset.id);
+});
 document.getElementById('b-mode').addEventListener('click', e => {
   const b = e.target.closest('.unit-opt');
   if (!b) return;
@@ -2473,12 +2493,12 @@ function renderMapa(highlightSku) {
       const bgStyle = hl ? 'style="background:var(--warn-dim);border-color:rgba(245,166,35,.5)"' : '';
       const codeStyle = hl ? `style="color:var(--warn)"` : '';
       const itemsHtml = `<div class="cell-items">${occ
-        ? vs.map(v => `<div class="cell-item" title="${esc(v.desc)}">${esc(v.sku)} <span class="ci-qty">${v.qtd}cx${v.un ? '+' + v.un + 'un' : ''}</span><span class="ci-desc">${esc(v.desc)}</span></div>`).join('')
+        ? vs.map(v => `<div class="cell-item" data-sku="${esc(v.sku)}" title="${esc(v.desc)}">${esc(v.sku)} <span class="ci-qty">${v.qtd}cx${v.un ? '+' + v.un + 'un' : ''}${v.val && vs.some(o => o !== v && o.sku === v.sku) ? ' · ' + esc(v.val) : ''}</span><span class="ci-desc">${esc(v.desc)}</span></div>`).join('')
         : '<div class="cell-item" style="color:var(--fg-sub);border:none;opacity:.5">livre</div>'
       }</div>`;
       return `<div class="${cls}" data-addr="${addr}" ${bgStyle} title="${addr}">
         <span class="ac-code" ${codeStyle}>${addr}</span>
-        <span class="ac-info">${occ ? `${vs.length} SKU · ${totalQtd}cx` : 'livre'}</span>
+        <span class="ac-info">${occ ? `${new Set(vs.map(v => v.sku)).size} SKU · ${totalQtd}cx` : 'livre'}</span>
         ${itemsHtml}
       </div>`;
     }).join('');
@@ -2582,21 +2602,19 @@ document.getElementById('mpop').addEventListener('click', e => {
     const addr = v.end;
     if (sku === v.sku && val === (v.val || '')) return openMapPopup(addr);
 
-    if (sku !== v.sku) {
-      const igual = vols.find(x => x.id !== v.id && x.sku === sku && x.end === addr && (x.stock || 1) === (v.stock || 1));
-      if (igual) {
-        const fica = val || igual.val || '';
-        if (!confirm(`O SKU ${sku} já está em ${addr}. Somar as quantidades num só registro${fica ? ` com validade ${fica}` : ''}?`)) return;
-        addToVol(igual, v.qtd || 0, v.un || 0);
-        igual.val = fica;
-        vols = vols.filter(x => x.id !== v.id);
-      } else {
+    const igual = vols.find(x => x.id !== v.id && x.sku === sku && x.end === addr && (x.val || '') === val && (x.stock || 1) === (v.stock || 1));
+    if (igual) {
+      if (!confirm(`O SKU ${sku} já está em ${addr} ${val ? `com validade ${val}` : 'sem validade'}. Somar as quantidades num só registro?`)) return;
+      addToVol(igual, v.qtd || 0, v.un || 0);
+      vols = vols.filter(x => x.id !== v.id);
+    } else {
+      v.val = val;
+      if (sku !== v.sku) {
         v.desc = getDescFromCatalog(sku) || getSkuDesc(sku) || sku;
         v.sku = sku;
-        v.val = val;
         addToVol(v, 0, 0);
       }
-    } else v.val = val;
+    }
 
     save(K_VOLS, vols);
     renderPainel();
@@ -3825,7 +3843,7 @@ function switchStock(n) {
     myVols().forEach(v => { const m = expiry(v.val); if (m !== null && m <= 6) worst[v.end] = Math.min(worst[v.end] ?? 99, m); });
     $$('.addr-cell', mapBox).forEach(c => {
       const a = c.dataset.addr;
-      const n = o.boxes[a] || 0, skus = c.querySelectorAll('.cell-item[title]').length;
+      const n = o.boxes[a] || 0, skus = new Set([...c.querySelectorAll('.cell-item[title]')].map(i => i.dataset.sku)).size;
       const lim = limitOf(a);
       c.classList.add('rd-st-' + situation(n, lim));
       c.classList.toggle('rd-esp', isSpecial(a));
