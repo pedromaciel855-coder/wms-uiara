@@ -2187,6 +2187,14 @@ function entConfirmSku(raw) {
   }
   const addr = entState.addr;
   const val  = document.getElementById('e-val').value.trim();
+  if (val && !valValida(val)) {
+    // o cursor fica no campo de SKU: se fosse para a validade, o próximo bipe escreveria lá
+    showBand('band-esku', 'err', `Validade "${val}" não existe. Use MM/AA, com mês de 01 a 12. Nada foi registrado.`);
+    document.getElementById('in-esku').value = '';
+    avisoValidade();
+    beep('error');
+    return;
+  }
   const desc = getDescFromCatalog(sku) || getSkuDesc(sku) || sku;
   const mode = activeMode('e-mode');
   const n    = Math.max(1, parseInt(document.getElementById('e-qtd').value) || 1);
@@ -2260,12 +2268,14 @@ document.getElementById('e-val').addEventListener('input', function() {
   if (v.length > 2) v = v.slice(0, 2) + '/' + v.slice(2);
   this.value = v;
 });
+function valValida(v) { return /^(0[1-9]|1[0-2])\/\d{2}$/.test(v); }
 function avisoValidade() {
   const v = document.getElementById('e-val').value.trim();
   const a = document.getElementById('e-val-aviso');
-  const on = !!v && document.getElementById('e-val-rep').checked;
+  const ruim = !!v && !valValida(v);
+  const on = ruim || (!!v && document.getElementById('e-val-rep').checked);
   a.hidden = !on;
-  a.textContent = on ? `Validade ${v} será usada no próximo SKU bipado` : '';
+  a.textContent = !on ? '' : ruim ? `Validade ${v} incompleta ou inexistente. Use MM/AA, mês de 01 a 12.` : `Validade ${v} será usada no próximo SKU bipado`;
 }
 document.getElementById('e-val').addEventListener('input', avisoValidade);
 document.getElementById('e-val').addEventListener('focus', function() { setTimeout(() => this.select(), 0); });
